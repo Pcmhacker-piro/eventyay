@@ -43,10 +43,17 @@ def _extract_stylus_block(vue_path: Path) -> str:
     return match.group(1)
 
 
+def _skip_or_fail_missing_prereq(message: str) -> None:
+    """Fail when browser checks are explicitly required (e.g. CI), otherwise skip locally."""
+    if os.environ.get('REQUIRE_VIDEO_BROWSER_TESTS') == '1':
+        pytest.fail(message)
+    pytest.skip(message)
+
+
 def _compile_sidebar_css() -> str:
     """Compile App.vue and OrganiserSidebar.vue Stylus blocks for headless Chrome checks."""
     if not STYLUS_BIN.is_file():
-        pytest.skip('Video webapp stylus binary is required for browser animation checks')
+        _skip_or_fail_missing_prereq('Video webapp stylus binary is required for browser animation checks')
 
     mq_source = MQ_STYL.read_text(encoding='utf-8')
     app_source = '\n'.join([
@@ -88,7 +95,7 @@ def _run_chrome_probe(
     """Render the video organiser layout inside an iframe in headless Chrome and return JSON metrics."""
     browser = _find_browser()
     if browser is None:
-        pytest.skip('Chrome or Chromium is required for browser animation checks')
+        _skip_or_fail_missing_prereq('Chrome or Chromium is required for browser animation checks')
 
     (tmp_path / 'sidebar.css').write_text(compiled_css, encoding='utf-8')
     (tmp_path / 'page.html').write_text(
