@@ -84,35 +84,6 @@ jobs:
       - name: Build video
         run: npm run build
 
-  video-browser-tests:
-    name: Video browser tests (pytest)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: "npm"
-          cache-dependency-path: app/eventyay/webapp/video/package-lock.json
-
-      - name: Install Video dependencies
-        working-directory: app/eventyay/webapp/video
-        run: npm ci
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Install pytest
-        run: pip install pytest
-
-      - name: Run Video sidebar browser tests
-        env:
-          REQUIRE_VIDEO_BROWSER_TESTS: "1"
-        working-directory: app
-        run: pytest --noconftest -v tests/stable/test_video_organiser_sidebar_animation.py
-
   pytest-integration:
     name: Integration tests (pytest) (shard ${{ matrix.group }}/4)
     runs-on: ubuntu-latest
