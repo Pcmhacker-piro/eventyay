@@ -19,6 +19,7 @@ from eventyay.base.models import (
     SpeakerInvitationMailStates,
     SpeakerInvitationStates,
     Submission,
+    SubmissionStates,
     SubmissionType,
 )
 from eventyay.base.models import User as BaseUser
@@ -1612,5 +1613,281 @@ class TestCoSpeakerInviteHardening:
             view.object = submission
             pending = list(view.pending_invitations)
             assert invitation not in pending
+
+
+@pytest.mark.django_db
+class TestRemovedSpeakerInviteInvalidation:
+    def test_removed_speaker_cannot_rejoin_with_old_invitation_link(self, client, event, team, submission, user):
+        with scope(event=event):
+            event.talks_published = True
+            event.save(update_fields=['talks_published'])
+            submission.state = SubmissionStates.CONFIRMED
+            submission.save(update_fields=['state'])
+
+            team.can_change_submissions = True
+            team.is_reviewer = False
+            team.save()
+            orga_user = BaseUser.objects.create_user(
+                email='orga-remove@example.org',
+                password='password123',
+                fullname='Orga User',
+            )
+            team.members.add(orga_user)
+            team.members.remove(user)
+
+            b_user = BaseUser.objects.create_user(
+                email='speaker-b@example.org',
+                password='password123',
+                fullname='Speaker B',
+            )
+            submission.send_invite(to=b_user.email, _from=user)
+            old_accept_url = str(submission.urls.accept_invitation)
+
+        client.force_login(b_user)
+        assert client.get(old_accept_url).status_code == 200
+        assert client.post(old_accept_url).status_code == 302
+        with scope(event=event):
+            assert b_user in submission.speakers.all()
+
+        client.force_login(orga_user)
+        with scope(event=event):
+            delete_url = str(submission.orga_urls.delete_speaker)
+        remove_resp = client.post(delete_url, {'id': b_user.pk})
+        assert remove_resp.status_code == 302
+        with scope(event=event):
+            submission.refresh_from_db()
+            assert b_user not in submission.speakers.all()
+
+        client.force_login(b_user)
+        get_after = client.get(old_accept_url)
+        assert get_after.status_code == 302
+        post_after = client.post(old_accept_url)
+        assert post_after.status_code == 302
+        with scope(event=event):
+            assert b_user not in submission.speakers.all()
+
+        other_user = BaseUser.objects.create_user(
+            email='other-account@example.org',
+            password='password123',
+            fullname='Other Account',
+        )
+        client.force_login(other_user)
+        assert client.post(old_accept_url).status_code == 302
+        with scope(event=event):
+            assert other_user not in submission.speakers.all()
+
+    def test_removed_speaker_who_joined_via_shared_link_cannot_rejoin(self, client, event, submission):
+        with scope(event=event):
+            event.talks_published = True
+            event.save(update_fields=['talks_published'])
+            old_accept_url = str(submission.urls.accept_invitation)
+            b_user = BaseUser.objects.create_user(
+                email='shared-link-b@example.org',
+                password='password123',
+                fullname='Shared B',
+            )
+
+        client.force_login(b_user)
+        assert client.post(old_accept_url).status_code == 302
+        with scope(event=event):
+            assert b_user in submission.speakers.all()
+            assert not SpeakerInvitation.objects.filter(submission=submission, user=b_user).exists()
+            submission.remove_speaker(b_user)
+            assert b_user not in submission.speakers.all()
+
+        assert client.get(old_accept_url).status_code == 302
+        assert client.post(old_accept_url).status_code == 302
+        with scope(event=event):
+            assert b_user not in submission.speakers.all()
+
+    def test_withdrawn_cospeaker_from_confirmed_session_cannot_rejoin_with_old_link(
+        self, client, event, submission, user
+    ):
+        with scope(event=event):
+            event.talks_published = True
+            event.save(update_fields=['talks_published'])
+            submission.state = SubmissionStates.CONFIRMED
+            submission.save(update_fields=['state'])
+
+            co_speaker = BaseUser.objects.create_user(
+                email='cospeaker-withdraw@example.org',
+                password='password123',
+                fullname='Co Speaker',
+            )
+            submission.send_invite(to=co_speaker.email, _from=user)
+            old_accept_url = str(submission.urls.accept_invitation)
+            withdraw_url = str(submission.urls.withdraw)
+
+        client.force_login(co_speaker)
+        assert client.post(old_accept_url).status_code == 302
+        with scope(event=event):
+            assert co_speaker in submission.speakers.all()
+
+        withdraw_resp = client.post(withdraw_url)
+        assert withdraw_resp.status_code == 302
+        with scope(event=event):
+            submission.refresh_from_db()
+            assert submission.state == SubmissionStates.CONFIRMED
+            assert list(submission.speakers.all()) == [user]
+
+        assert client.get(old_accept_url).status_code == 302
+        assert client.post(old_accept_url).status_code == 302
+        with scope(event=event):
+            assert list(submission.speakers.all()) == [user]
+
+    def test_pending_invitations_for_other_speakers_keep_working_after_removal(self, client, event, submission, user):
+        with scope(event=event):
+            event.talks_published = True
+            event.save(update_fields=['talks_published'])
+            submission.state = SubmissionStates.CONFIRMED
+            submission.save(update_fields=['state'])
+
+            b_user = BaseUser.objects.create_user(
+                email='removed-b@example.org',
+                password='password123',
+                fullname='Speaker B',
+            )
+            c_user = BaseUser.objects.create_user(
+                email='pending-c@example.org',
+                password='password123',
+                fullname='Speaker C',
+            )
+            submission.send_invite(to=b_user.email, _from=user)
+            c_invitation = submission.send_invite(to=c_user.email, _from=user)
+            old_accept_url = str(submission.urls.accept_invitation)
+            old_token = submission.invitation_token
+
+        client.force_login(b_user)
+        assert client.post(old_accept_url).status_code == 302
+        with scope(event=event):
+            assert b_user in submission.speakers.all()
+            submission.remove_speaker(b_user)
+            assert submission.invitation_token != old_token
+
+        # Removed speaker cannot reuse old link
+        assert client.post(old_accept_url).status_code == 302
+        with scope(event=event):
+            assert b_user not in submission.speakers.all()
+
+        # Other invitee with a pending invitation can still use their original link
+        client.force_login(c_user)
+        assert client.get(old_accept_url).status_code == 200
+        assert client.post(old_accept_url).status_code == 302
+        with scope(event=event):
+            c_invitation.refresh_from_db()
+            assert c_user in submission.speakers.all()
+            assert c_invitation.status == SpeakerInvitationStates.ACCEPTED
+
+        # Once accepted, the old link cannot be reused
+        assert client.get(old_accept_url).status_code == 302
+        assert client.post(old_accept_url).status_code == 302
+
+    def test_removed_speaker_invited_again_can_join_with_new_link_not_old_link(self, client, event, submission, user):
+        with scope(event=event):
+            event.talks_published = True
+            event.save(update_fields=['talks_published'])
+            b_user = BaseUser.objects.create_user(
+                email='reinvited-b@example.org',
+                password='password123',
+                fullname='Reinvited B',
+            )
+            submission.send_invite(to=b_user.email, _from=user)
+            old_accept_url = str(submission.urls.accept_invitation)
+
+        client.force_login(b_user)
+        assert client.post(old_accept_url).status_code == 302
+        with scope(event=event):
+            assert b_user in submission.speakers.all()
+            submission.remove_speaker(b_user)
+            new_invitation = submission.send_invite(to=b_user.email, _from=user)
+            new_accept_url = str(submission.urls.accept_invitation)
+            assert new_accept_url != old_accept_url
+
+        # Old link remains invalid even after a fresh invitation is issued
+        assert client.get(old_accept_url).status_code == 302
+        assert client.post(old_accept_url).status_code == 302
+        with scope(event=event):
+            assert b_user not in submission.speakers.all()
+
+        # New link succeeds
+        assert client.get(new_accept_url).status_code == 200
+        assert client.post(new_accept_url).status_code == 302
+        with scope(event=event):
+            new_invitation.refresh_from_db()
+            assert b_user in submission.speakers.all()
+            assert new_invitation.status == SpeakerInvitationStates.ACCEPTED
+
+    def test_remove_speaker_noop_does_not_rotate_token(self, event, submission):
+        with scope(event=event):
+            outsider = BaseUser.objects.create_user(
+                email='outsider@example.org',
+                password='password123',
+                fullname='Outsider',
+            )
+            original_token = submission.invitation_token
+            submission.remove_speaker(outsider)
+            submission.refresh_from_db()
+            assert submission.invitation_token == original_token
+
+    def test_concurrent_remove_and_accept_race_blocks_rejoin(self, event, submission, user, rf, monkeypatch):
+        with scope(event=event):
+            b_user = BaseUser.objects.create_user(
+                email='race-b@example.org',
+                password='password123',
+                fullname='Race B',
+            )
+            submission.speakers.add(b_user)
+            old_token = submission.invitation_token
+
+            req = rf.post('/')
+            req.user = b_user
+            req.event = event
+            req.session = SessionStore()
+            req._messages = FallbackStorage(req)
+            req.LANGUAGE_CODE = 'en'
+
+            view = SubmissionInviteAcceptView()
+            view.request = req
+            view.kwargs = {'code': submission.code, 'invitation': old_token}
+
+            orig_select_for_update = submission.__class__.all_objects.select_for_update
+            removed = False
+
+            def remove_before_lock(*args, **kwargs):
+                nonlocal removed
+                if not removed:
+                    removed = True
+                    submission.remove_speaker(b_user)
+                return orig_select_for_update(*args, **kwargs)
+
+            monkeypatch.setattr(submission.__class__.all_objects, 'select_for_update', remove_before_lock)
+
+            resp = view.post(req, code=submission.code, invitation=old_token)
+            assert resp.status_code == 302
+            assert b_user not in submission.speakers.all()
+            assert any('invalid or has expired' in str(m).lower() for m in get_messages(req))
+
+    def test_migration_backfill_populates_missing_speaker_invitation_tokens(self, event, submission, user):
+        import importlib
+
+        from django.apps import apps
+
+        migration = importlib.import_module('eventyay.base.migrations.0113_speakerinvitation_token')
+        with scope(event=event):
+            invitation = SpeakerInvitation.objects.create(
+                submission=submission,
+                email='backfill@example.org',
+                invited_by=user,
+            )
+            assert invitation.token == submission.invitation_token
+
+            SpeakerInvitation.objects.filter(pk=invitation.pk).update(token='')
+            invitation.refresh_from_db()
+            assert invitation.token == ''
+
+            migration.backfill_invitation_tokens(apps, None)
+            invitation.refresh_from_db()
+            assert invitation.token == submission.invitation_token
+
 
 

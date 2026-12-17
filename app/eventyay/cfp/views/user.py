@@ -1,5 +1,6 @@
 import logging
 import urllib
+from collections.abc import Sequence
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -29,6 +30,7 @@ from eventyay.base.models import (
     SpeakerInvitationStates,
     Submission,
     SubmissionStates,
+    User,
 )
 from eventyay.base.models.mail import MailTemplateRoles
 from eventyay.cfp.forms.submissions import SubmissionInvitationForm
@@ -661,31 +663,62 @@ class SubmissionInviteRevokeView(LoggedInEventPageMixin, SubmissionViewMixin, Vi
         return redirect(self.submission.urls.user_base)
 
 
+def get_user_submission_invitations(
+    submission: Submission,
+    user: User,
+    *,
+    for_update: bool = False,
+) -> list[SpeakerInvitation]:
+    queryset = submission.speaker_invitations
+    if for_update:
+        queryset = queryset.select_for_update()
+    return list(queryset.filter(models.Q(email__iexact=user.email) | models.Q(user=user)))
+
+
+def is_valid_submission_invite_token(
+    submission: Submission,
+    token: str | None,
+    pending_invitations: Sequence[SpeakerInvitation],
+) -> bool:
+    if not token:
+        return True
+    normalized_token = token.lower()
+    if submission.invitation_token and submission.invitation_token.lower() == normalized_token:
+        return True
+    return any(invitation.token and invitation.token.lower() == normalized_token for invitation in pending_invitations)
+
+
 class SubmissionInviteAcceptView(LoggedInEventPageMixin, DetailView):
     template_name = 'cfp/event/invitation.html'
     context_object_name = 'submission'
 
     def has_permission(self):
         try:
-            submission = Submission.objects.get(code__iexact=self.kwargs.get('code'))
+            submission = Submission.objects.get(
+                event=self.request.event,
+                code__iexact=self.kwargs.get('code'),
+            )
             token = self.kwargs.get('invitation')
-            if token and submission.invitation_token and submission.invitation_token.lower() == token.lower():
+            if token:
                 if self.request.user.is_authenticated:
-                    user_invites = submission.speaker_invitations.filter(
-                        models.Q(email__iexact=self.request.user.email) | models.Q(user=self.request.user)
-                    )
-                    if user_invites.exists() and not user_invites.filter(
-                        status=SpeakerInvitationStates.PENDING
-                    ).exists():
+                    user_invites = get_user_submission_invitations(submission, self.request.user)
+                    pending_invites = [
+                        invite for invite in user_invites if invite.status == SpeakerInvitationStates.PENDING
+                    ]
+                    if user_invites and not pending_invites:
                         return False
-                return True
+                    return is_valid_submission_invite_token(submission, token, pending_invites)
+                return is_valid_submission_invite_token(submission, token, ())
         except (Submission.DoesNotExist, KeyError):
             pass
         return super().has_permission()
 
     def get_object(self, queryset=None):
         try:
-            return Submission.objects.get(code__iexact=self.kwargs['code'])
+            return Submission.objects.get(
+                event=self.request.event,
+                code__iexact=self.kwargs['code'],
+            )
         except Submission.DoesNotExist:
             raise Http404()
 
@@ -694,17 +727,14 @@ class SubmissionInviteAcceptView(LoggedInEventPageMixin, DetailView):
             return get_login_redirect(request)
 
         try:
-            submission = Submission.objects.get(code__iexact=kwargs['code'])
+            submission = Submission.objects.get(event=request.event, code__iexact=kwargs['code'])
             token = kwargs.get('invitation') or self.kwargs.get('invitation')
-            if token and (
-                not submission.invitation_token or submission.invitation_token.lower() != token.lower()
-            ):
+            user_invites = get_user_submission_invitations(submission, request.user)
+            pending_invites = [invite for invite in user_invites if invite.status == SpeakerInvitationStates.PENDING]
+            if not is_valid_submission_invite_token(submission, token, pending_invites):
                 messages.error(request, _('This invitation link is invalid or has expired.'))
                 return redirect(request.event.urls.user)
-            user_invites = submission.speaker_invitations.filter(
-                models.Q(email__iexact=request.user.email) | models.Q(user=request.user)
-            )
-            if user_invites.exists() and not user_invites.filter(status=SpeakerInvitationStates.PENDING).exists():
+            if user_invites and not pending_invites:
                 messages.error(request, _('This invitation has been revoked.'))
                 return redirect(request.event.urls.user)
         except Submission.DoesNotExist:
@@ -749,25 +779,18 @@ class SubmissionInviteAcceptView(LoggedInEventPageMixin, DetailView):
         with scope(event=self.request.event), transaction.atomic():
             locked_submission = type(submission).all_objects.select_for_update().get(pk=submission.pk)
             token = kwargs.get('invitation') or self.kwargs.get('invitation')
-            if token and (
-                not locked_submission.invitation_token
-                or locked_submission.invitation_token.lower() != token.lower()
-            ):
+            matching_invitations = get_user_submission_invitations(
+                locked_submission,
+                self.request.user,
+                for_update=True,
+            )
+            pending_invitations = [i for i in matching_invitations if i.status == SpeakerInvitationStates.PENDING]
+            if not is_valid_submission_invite_token(locked_submission, token, pending_invitations):
                 messages.error(self.request, _('This invitation link is invalid or has expired.'))
                 return redirect(self.request.event.urls.user)
-
-            matching_invitations = list(
-                locked_submission.speaker_invitations.select_for_update().filter(
-                    models.Q(email__iexact=self.request.user.email) | models.Q(user=self.request.user)
-                )
-            )
-            if matching_invitations:
-                pending_invitations = [i for i in matching_invitations if i.status == SpeakerInvitationStates.PENDING]
-                if not pending_invitations:
-                    messages.error(self.request, _('This invitation has been revoked.'))
-                    return redirect(self.request.event.urls.user)
-            else:
-                pending_invitations = []
+            if matching_invitations and not pending_invitations:
+                messages.error(self.request, _('This invitation has been revoked.'))
+                return redirect(self.request.event.urls.user)
 
             if not self.has_seat(locked_submission):
                 messages.error(

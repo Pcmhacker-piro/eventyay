@@ -1268,17 +1268,27 @@ class Submission(GenerateCode, PretalxModel):
         return speaker, invitation
 
     def remove_speaker(self, speaker, orga=True, user=None):
-        if self.speakers.filter(code=speaker.code).exists():
-            from .mail import QueuedMail
+        from .mail import QueuedMail
+
+        with scope(event=self.event), transaction.atomic():
+            locked = type(self).all_objects.select_for_update().get(pk=self.pk)
+            if not locked.speakers.filter(code=speaker.code).exists():
+                return
 
             self.speakers.remove(speaker)
-            invitations = self.speaker_invitations.filter(
-                Q(user=speaker) | Q(email__iexact=speaker.email)
-            )
-            QueuedMail.objects.filter(
-                pk__in=invitations.values('mail'), sent__isnull=True
-            ).delete()
+            invite_filter = Q(user=speaker)
+            if speaker.email:
+                invite_filter |= Q(email__iexact=speaker.email)
+            invitations = locked.speaker_invitations.filter(invite_filter)
+            QueuedMail.objects.filter(pk__in=invitations.values('mail'), sent__isnull=True).delete()
             invitations.delete()
+            new_token = generate_invite_code()
+            while new_token == locked.invitation_token:
+                new_token = generate_invite_code()
+            locked.invitation_token = new_token
+            locked.save(update_fields=['invitation_token'])
+            self.invitation_token = new_token
+
             from eventyay.agenda.views.utils import (
                 clear_featured_speakers_without_active_submissions,
                 clear_schedule_caches,
@@ -1286,7 +1296,7 @@ class Submission(GenerateCode, PretalxModel):
 
             clear_featured_speakers_without_active_submissions(self.event, [speaker])
             clear_schedule_caches(self.event, speaker=speaker)
-            self.log_action(
+            locked.log_action(
                 'eventyay.submission.speakers.remove',
                 person=user or speaker,
                 orga=orga,
@@ -1306,18 +1316,12 @@ class Submission(GenerateCode, PretalxModel):
         if not _from:
             raise ValueError('Please enter a sender for this invitation.')
 
-        speaker_name = load_speaker_event_names(self.event, [_from.pk]).get(_from.pk) or _from.get_display_name()
-        subject = phrases.cfp.invite_subject.format(speaker=speaker_name)
-        text = phrases.cfp.invite_text.format(
-            event=self.event.name,
-            title=self.title,
-            url=self.urls.accept_invitation.full(),
-            speaker=speaker_name,
-        )
-
         address = (to or '').strip().lower()
         if not address or self.speakers.filter(email__iexact=address).exists():
             return None
+
+        speaker_name = load_speaker_event_names(self.event, [_from.pk]).get(_from.pk) or _from.get_display_name()
+        subject = phrases.cfp.invite_subject.format(speaker=speaker_name)
 
         record_speaker_invite_send(_from)
 
@@ -1332,23 +1336,33 @@ class Submission(GenerateCode, PretalxModel):
             invitation, created = SpeakerInvitation.objects.select_for_update().get_or_create(
                 submission=locked_submission,
                 email=address,
-                defaults={'invited_by': _from},
+                defaults={
+                    'invited_by': _from,
+                    'token': locked_submission.invitation_token,
+                },
             )
             if not created and (
                 not invitation.is_pending or invitation.is_delivered or invitation.mail_id is not None
             ):
                 return invitation
 
+            text = phrases.cfp.invite_text.format(
+                event=locked_submission.event.name,
+                title=locked_submission.title,
+                url=locked_submission.urls.accept_invitation.full(),
+                speaker=speaker_name,
+            )
             mail = QueuedMail.objects.create(
-                event=self.event,
+                event=locked_submission.event,
                 to=address,
                 subject=subject,
                 text=text,
-                locale=self.get_email_locale(),
+                locale=locked_submission.get_email_locale(),
             )
-            mail.submissions.add(self)
+            mail.submissions.add(locked_submission)
             invitation.mail = mail
-            invitation.save(update_fields=['mail', 'updated'])
+            invitation.token = locked_submission.invitation_token
+            invitation.save(update_fields=['mail', 'token', 'updated'])
 
         invitation.deliver(mail=mail, send_immediately=True, requestor=_from)
         return invitation

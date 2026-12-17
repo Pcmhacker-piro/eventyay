@@ -85,6 +85,7 @@ class SpeakerInvitation(PretalxModel):
         blank=True,
         on_delete=models.SET_NULL,
     )
+    token = models.CharField(max_length=32, blank=True, default='')
     accepted = models.DateTimeField(null=True, blank=True)
 
     objects = ScopedManager(event='submission__event')
@@ -110,6 +111,10 @@ class SpeakerInvitation(PretalxModel):
 
     def save(self, *args, **kwargs):
         self.email = (self.email or '').strip().lower()
+        if not self.pk and not self.token and self.submission_id:
+            self.token = self.submission.invitation_token or ''
+            if (update_fields := kwargs.get('update_fields')) is not None:
+                kwargs['update_fields'] = set(update_fields) | {'token'}
         if (update_fields := kwargs.get('update_fields')) is not None:
             kwargs['update_fields'] = set(update_fields) | {'email'}
         return super().save(*args, **kwargs)
