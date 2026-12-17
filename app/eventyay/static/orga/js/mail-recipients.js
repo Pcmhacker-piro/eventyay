@@ -128,6 +128,32 @@ const clearFilters = (form) => {
     })
 }
 
+const removeUrlFilterParams = (keys) => {
+    const url = new URL(window.location.href)
+    keys.forEach((key) => url.searchParams.delete(key))
+    if (url.href !== window.location.href) {
+        window.history.replaceState(window.history.state, "", url.href)
+    }
+}
+
+const removeFilterNote = (link, form) => {
+    const note = link.closest("[data-filter-note]")
+    if (!note) return
+    const container = note.closest("[data-filter-notes]")
+    const hadFocus = note.contains(document.activeElement)
+    note.remove()
+
+    if (container && !container.querySelector("[data-filter-note]")) {
+        container.remove()
+    }
+    if (hadFocus) {
+        const nextTarget =
+            form.querySelector("[data-filter-note] [data-remove-filter]") ||
+            form.querySelector(".composer-filters input, .composer-filters select, #show-recipient-list")
+        if (nextTarget) nextTarget.focus()
+    }
+}
+
 const renderRecipients = (body, recipients) => {
     body.replaceChildren()
     const listData = Array.isArray(recipients) ? recipients : []
@@ -217,6 +243,7 @@ const initRecipientPreview = () => {
         }
     }
 
+    let timer = null
     const clearButton = document.querySelector("#clear-filters")
     if (clearButton) {
         clearButton.addEventListener("click", () => {
@@ -227,7 +254,22 @@ const initRecipientPreview = () => {
         })
     }
 
-    let timer = null
+    form.querySelectorAll("[data-remove-filter]").forEach((link) => {
+        link.addEventListener("click", (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+            e.preventDefault()
+            const keys = (link.dataset.removeFilter || "")
+                .split(",")
+                .map((key) => key.trim())
+                .filter(Boolean)
+            removeUrlFilterParams(keys)
+            removeFilterNote(link, form)
+            invalidateCount()
+            window.clearTimeout(timer)
+            refreshCount()
+        })
+    })
+
     form.addEventListener("change", (e) => {
         if (MESSAGE_FIELDS.test(e.target.name || "")) return
         invalidateCount()
