@@ -1,5 +1,7 @@
 function normalizeTableHeaderLabel(header) {
-    return header.textContent.replace(/\s+/g, " ").trim()
+    const clone = header.cloneNode(true)
+    clone.querySelectorAll('[role="tooltip"], .speaker-clear-sort-btn').forEach((el) => el.remove())
+    return clone.textContent.replace(/\s+/g, " ").trim()
 }
 
 function applyTableFlipLabels(root = document) {

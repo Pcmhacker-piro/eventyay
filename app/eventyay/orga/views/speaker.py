@@ -68,6 +68,7 @@ from eventyay.mail.context import get_mail_context
 from eventyay.orga.forms.importers import SpeakerImportProcessForm, csv_sample_values
 from eventyay.orga.forms.speaker import SpeakerVoucherSettingsForm
 from eventyay.orga.forms.submission import SubmissionForm
+from eventyay.orga.templatetags.orga_sort import build_sort_href
 from eventyay.orga.utils.speakers import get_speaker_detail, viewer_is_reviewer_only
 from eventyay.person.forms import (
     SpeakerFilterForm,
@@ -141,6 +142,9 @@ class SpeakerList(EventPermissionRequired, Sortable, Filterable, PaginationMixin
         if not sort_key or sort_key == 'default':
             sort_key = getattr(self, 'default_sort_field', None) or ''
         plain_key = sort_key[1:] if sort_key.startswith('-') else sort_key
+        if plain_key not in self.sortable_fields:
+            sort_key = getattr(self, 'default_sort_field', None) or ''
+            plain_key = sort_key[1:] if sort_key.startswith('-') else sort_key
         if plain_key == 'position':
             return self._sort_queryset(qs, list(self._speaker_list_ordering(descending=sort_key.startswith('-'))))
         return super().sort_queryset(qs)
@@ -148,6 +152,14 @@ class SpeakerList(EventPermissionRequired, Sortable, Filterable, PaginationMixin
     @context
     def is_manual_order(self) -> bool:
         return self.current_sort() in ('', 'default', 'position')
+
+    @context
+    def has_active_column_sort(self) -> bool:
+        return not self.is_manual_order()
+
+    @context
+    def clear_sort_url(self) -> str:
+        return build_sort_href(self.request, None)
 
     @context
     def dragsort_url(self) -> str:

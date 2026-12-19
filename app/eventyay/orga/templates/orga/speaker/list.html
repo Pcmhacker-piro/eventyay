@@ -18,6 +18,7 @@
 {% block scripts %}
     {% compress js %}
         <script defer src="{% static 'orga/js/dragsort.js' %}"></script>
+        <script type="module" src="{% static 'orga/js/speaker_list_order_info.js' %}"></script>
     {% endcompress %}
 {% endblock scripts %}
 
@@ -77,7 +78,24 @@
             <thead>
                 <tr>
                     {% if can_update_speaker %}
-                        <th class="dragsort-handle-column"><span class="sr-only">{% translate 'Order' %}</span></th>
+                        <th class="dragsort-handle-column">
+                            <span class="sr-only">{% translate 'Order' %}</span>
+                            <span class="speaker-order-info-wrapper" data-speaker-order-info>
+                                <button type="button"
+                                        class="btn btn-link btn-xs p-0 speaker-order-info-btn"
+                                        data-speaker-order-info-toggle
+                                        aria-label="{% translate 'About custom speaker ordering' %}"
+                                        aria-describedby="speaker-order-info-tooltip"
+                                        aria-expanded="false">
+                                    <i class="fa fa-info-circle" aria-hidden="true"></i>
+                                </button>
+                                <span id="speaker-order-info-tooltip"
+                                      class="speaker-order-info-tooltip"
+                                      role="tooltip">
+                                    {% translate 'Speakers can be arranged in a custom order to determine their display order in the Featured Speakers section. This custom order is displayed by default. To reorder only featured speakers, use the Featured filter above.' %}
+                                </span>
+                            </span>
+                        </th>
                     {% endif %}
                     {% if speaker_vouchers_enabled and can_update_speaker %}
                         <th class="checkbox-column text-center">
@@ -88,8 +106,21 @@
                         </th>
                     {% endif %}
                     <th class="speaker-list-name-cell">
-                        {% translate "Name" %}
-                        {% sort_links 'speaker_name' _('name') 'text' %}
+                        <span class="speaker-list-name-header">
+                            <span class="speaker-list-name-sort">
+                                {% translate "Name" %}
+                                {% sort_links 'speaker_name' _('name') 'text' %}
+                            </span>
+                            {% if has_active_column_sort %}
+                                <a href="{{ clear_sort_url }}"
+                                   class="btn btn-xs btn-outline-info speaker-clear-sort-btn"
+                                   title="{% translate 'Clear sorting and restore custom order' %}"
+                                   aria-label="{% translate 'Clear sorting' %}">
+                                    <i class="fa fa-undo" aria-hidden="true"></i>
+                                    <span>{% translate 'Clear sorting' %}</span>
+                                </a>
+                            {% endif %}
+                        </span>
                     </th>
                     <th class="numeric">
                         {% translate "Accepted Proposals" %}

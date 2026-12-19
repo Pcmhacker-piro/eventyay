@@ -3807,6 +3807,114 @@ a.btn-speaker-not-arrived {
   vertical-align: middle;
 }
 
+.speaker-list-name-header {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.speaker-list-name-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  white-space: nowrap;
+}
+
+.speaker-clear-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.speaker-order-info-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
+.speaker-order-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--size-border-radius, 4px);
+  background: transparent;
+  color: var(--color-text-muted, #6c757d);
+  line-height: 1;
+}
+
+.speaker-order-info-btn:hover,
+.speaker-order-info-btn:focus-visible,
+.speaker-order-info-wrapper.is-open .speaker-order-info-btn {
+  color: var(--color-primary);
+}
+
+.speaker-order-info-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.speaker-order-info-tooltip {
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(100% + 6px);
+  z-index: 1050;
+  display: none;
+  width: min(300px, calc(100vw - 16px));
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--size-border-radius, 4px);
+  background: rgb(17 17 17 / 0.94);
+  color: #fff;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: start;
+  white-space: normal;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.2);
+}
+
+.speaker-order-info-tooltip::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: var(--speaker-order-arrow-left, 12px);
+  width: 10px;
+  height: 10px;
+  background: rgb(17 17 17 / 0.94);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.speaker-order-info-tooltip.is-fixed {
+  position: fixed;
+  inset-inline-start: auto;
+}
+
+.speaker-order-info-tooltip.is-above::before {
+  top: auto;
+  bottom: -5px;
+}
+
+.speaker-order-info-wrapper.is-open .speaker-order-info-tooltip,
+.speaker-order-info-wrapper:not(.is-dismissed):focus-within .speaker-order-info-tooltip {
+  display: block;
+}
+
+@media (hover: hover) {
+  .speaker-order-info-wrapper:not(.is-dismissed):hover .speaker-order-info-tooltip {
+    display: block;
+  }
+}
+
 table thead .sort-link {
   color: var(--color-text-muted);
 }

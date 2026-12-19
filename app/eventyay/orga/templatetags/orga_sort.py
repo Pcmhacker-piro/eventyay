@@ -45,7 +45,8 @@ class SortLinksContext(TypedDict):
     sort_options: list[SortOption]
 
 
-def _build_sort_href(request: HttpRequest, sort_key: str | None) -> str:
+def build_sort_href(request: HttpRequest, sort_key: str | None) -> str:
+    """Return a query string updating `sort` (or clearing it) while keeping active filters."""
     params = request.GET.copy()
     params.pop('page', None)
     if sort_key is None:
@@ -84,7 +85,7 @@ def sort_links(
     ):
         is_active = current_sort == key
         label = _('%s — click to remove sorting') % base_label if is_active else str(base_label)
-        href = _build_sort_href(request, None if is_active else key)
+        href = build_sort_href(request, None if is_active else key)
         options.append(SortOption(key=key, icon=icon, href=href, label=label, is_active=is_active))
 
     return {'sort_options': options}
