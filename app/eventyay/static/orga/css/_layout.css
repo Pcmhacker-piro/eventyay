@@ -765,7 +765,7 @@ footer {
     max-width: 18rem;
     min-width: 10rem;
     margin: 0;
-    height: var(--outbox-control-height);
+    min-height: var(--outbox-control-height);
   }
 
   #page-content .outbox-submit-group #outbox-search.search-form > .form-group .form-control,
@@ -779,12 +779,13 @@ footer {
 
   #page-content .outbox-submit-group #outbox-search.search-form > .form-group .choices {
     width: 100%;
-    height: var(--outbox-control-height);
+    height: auto;
+    min-height: var(--outbox-control-height);
     margin: 0;
   }
 
   #page-content .outbox-submit-group #outbox-search.search-form > .form-group .choices__inner {
-    height: var(--outbox-control-height);
+    height: auto;
     min-height: var(--outbox-control-height);
     padding-top: 0;
     padding-bottom: 0;
@@ -840,6 +841,7 @@ footer {
   }
 
   .form-group {
+    min-width: 0;
     margin-right: 8px;
 
     .form-control.is-valid {

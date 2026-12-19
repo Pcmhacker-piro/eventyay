@@ -204,6 +204,7 @@ export default {
 		display: flex
 		flex-direction: column
 		min-width: 220px
+		max-width: min(360px, calc(100vw - 32px))
 		position: relative
 		z-index: 1200
 	.provider-option
@@ -211,13 +212,16 @@ export default {
 		align-items: center
 		gap: 8px
 		width: 100%
-		height: 36px
-		padding: 0 16px
+		min-height: 36px
+		padding: 8px 16px
 		border: 0
 		background: transparent
 		color: inherit
 		font: inherit
 		text-align: left
+		white-space: normal
+		word-break: normal
+		overflow-wrap: break-word
 		cursor: pointer
 		&:hover,
 		&:focus

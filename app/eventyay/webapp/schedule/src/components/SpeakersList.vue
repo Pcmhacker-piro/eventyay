@@ -987,7 +987,7 @@ export default {
 			box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12)
 			z-index: 100
 			min-width: 180px
-			max-width: 360px
+			max-width: min(360px, calc(100vw - 32px))
 			box-sizing: border-box
 			max-height: 260px
 			overflow-y: auto
@@ -1006,7 +1006,8 @@ export default {
 				text-align: left
 				min-width: 0
 				white-space: normal
-				overflow-wrap: anywhere
+				word-break: normal
+				overflow-wrap: break-word
 				color: #333
 				&:hover
 					background: #f5f5f5

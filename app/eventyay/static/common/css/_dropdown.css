@@ -45,7 +45,7 @@ details.dropdown .dropdown-content {
   top: 100%;
   min-width: 160px;
   width: max-content;
-  max-width: 400px;
+  max-width: min(400px, calc(100vw - 1rem));
   max-height: 50vh;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -66,7 +66,7 @@ details.dropdown .dropdown-content {
 
 #user-dropdown {
   min-width: 160px;
-  max-width: 400px;
+  max-width: min(400px, calc(100vw - 1rem));
   width: max-content;
 }
 
@@ -78,7 +78,9 @@ details.dropdown .dropdown-content {
 #user-dropdown .dropdown-item,
 #user-dropdown a.dropdown-item,
 #user-dropdown button.dropdown-item {
-  white-space: nowrap;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 @supports (color: color-contrast(white vs black)) {
@@ -104,6 +106,8 @@ details.dropdown .dropdown-content {
     padding: 4px 16px;
     overflow: hidden;
     white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
     color: var(--color-grey-dark);
     text-decoration: none;
     transition:
@@ -334,6 +338,8 @@ details.dropdown .dropdown-content button.dropdown-item {
   font-weight: 400;
   overflow: hidden;
   white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
   color: var(--dropdown-item-accent);
   text-decoration: none;
   transition:
@@ -844,7 +850,7 @@ nav.navbar #language-dropdown .dropdown-content .dropdown-item.active {
 .navbar details.dropdown .dropdown-content,
 nav.navbar details.dropdown .dropdown-content {
   min-width: 160px;
-  max-width: 400px;
+  max-width: min(400px, calc(100vw - 1rem));
   width: max-content;
   padding: 0;
   margin-top: 8px;
@@ -878,8 +884,9 @@ nav.navbar details.dropdown .dropdown-content button.dropdown-item {
   font-size: 15px;
   font-weight: 400;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
   color: var(--dropdown-item-accent, var(--color-primary, #2185d0));
   text-decoration: none;
 }

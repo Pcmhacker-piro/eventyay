@@ -1191,7 +1191,8 @@ body:has(.td-dashboard) #page-content {
   align-items: stretch;
   gap: 2px;
   min-width: 188px;
-  max-width: 260px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
   max-height: 280px;
   overflow: auto;
   padding: 8px;
@@ -1259,7 +1260,9 @@ body:has(.td-dashboard) #page-content {
   font-weight: 500;
   color: var(--td-text);
   cursor: pointer;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
   transition: background-color .12s ease,color .12s ease;
   break-inside: avoid
 }
@@ -1314,8 +1317,9 @@ body:has(.td-dashboard) #page-content {
 }
 .td-analytics-multi-option-label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 .td-analytics-filter-select {
   appearance: none;

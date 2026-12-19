@@ -280,6 +280,17 @@ p.bigger {
 .dropdown-menu .form-box {
     padding: 3px 10px;
 }
+.dropdown-menu:not(.bootstrap-datetimepicker-widget):not(.datepicker):not(.colorpicker) {
+    max-width: calc(100vw - 1rem);
+
+    > li > a,
+    > li > button,
+    .dropdown-header {
+        white-space: normal;
+        word-break: normal;
+        overflow-wrap: break-word;
+    }
+}
 .event-dropdown {
     width: 251px;
 }

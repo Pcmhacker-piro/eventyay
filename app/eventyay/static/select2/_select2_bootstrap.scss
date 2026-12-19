@@ -203,6 +203,9 @@ $s2bs-form-control-transition: border-color ease-in-out .15s, box-shadow ease-in
 
   .select2-results__option {
     padding: $s2bs-padding-base-vertical $s2bs-padding-base-horizontal;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
 
     &[role=group] {
       padding: 0;
@@ -277,7 +280,9 @@ $s2bs-form-control-transition: border-color ease-in-out .15s, box-shadow ease-in
     padding: $s2bs-dropdown-header-padding-vertical $s2bs-padding-base-horizontal;
     font-size: $s2bs-dropdown-header-font-size;
     line-height: $s2bs-line-height-base;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
   }
 
   &.select2-container--focus,
@@ -380,6 +385,7 @@ $s2bs-form-control-transition: border-color ease-in-out .15s, box-shadow ease-in
     border-color: $s2bs-input-border-focus;
     overflow-x: hidden;
     margin-top: -1px;
+    max-width: calc(100vw - 1rem);
 
     &--above {
       @include box-shadow($s2bs-dropdown-box-shadow-above);
@@ -405,7 +411,8 @@ $s2bs-form-control-transition: border-color ease-in-out .15s, box-shadow ease-in
   \*------------------------------------*/
 
   .select2-selection--single {
-    height: $s2bs-input-height-base;
+    min-height: $s2bs-input-height-base;
+    height: auto;
     line-height: $s2bs-line-height-base;
     padding: $s2bs-padding-base-vertical ($s2bs-padding-base-horizontal + $s2bs-caret-width-base*3) $s2bs-padding-base-vertical $s2bs-padding-base-horizontal;
 
@@ -437,6 +444,9 @@ $s2bs-form-control-transition: border-color ease-in-out .15s, box-shadow ease-in
     .select2-selection__rendered {
       color: $s2bs-input-color;
       padding: 0;
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: break-word;
     }
 
     .select2-selection__placeholder {
@@ -466,8 +476,7 @@ $s2bs-form-control-transition: border-color ease-in-out .15s, box-shadow ease-in
       overflow: hidden;
       padding: 0;
       width: 100%;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      white-space: normal;
     }
 
     .select2-selection__placeholder {
@@ -487,6 +496,10 @@ $s2bs-form-control-transition: border-color ease-in-out .15s, box-shadow ease-in
       border-radius: $s2bs-selection-choice-border-radius;
       cursor: default;
       float: left;
+      max-width: 100%;
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: break-word;
       margin: ($s2bs-padding-base-vertical - 1) 0 0 $s2bs-padding-base-horizontal/2;
       padding: 0 $s2bs-padding-base-vertical;
     }
@@ -546,7 +559,8 @@ $s2bs-form-control-transition: border-color ease-in-out .15s, box-shadow ease-in
   .form-group-sm & .select2-selection--single {
     border-radius: $s2bs-border-radius-small;
     font-size: $s2bs-font-size-small;
-    height: $s2bs-input-height-small;
+    min-height: $s2bs-input-height-small;
+    height: auto;
     line-height: $s2bs-line-height-small;
     padding: $s2bs-padding-small-vertical $s2bs-padding-small-horizontal + $s2bs-caret-width-base*3 $s2bs-padding-small-vertical $s2bs-padding-small-horizontal;
 
@@ -586,7 +600,8 @@ $s2bs-form-control-transition: border-color ease-in-out .15s, box-shadow ease-in
   .form-group-lg & .select2-selection--single {
     border-radius: $s2bs-border-radius-large;
     font-size: $s2bs-font-size-large;
-    height: $s2bs-input-height-large;
+    min-height: $s2bs-input-height-large;
+    height: auto;
     line-height: $s2bs-line-height-large;
     padding: $s2bs-padding-large-vertical $s2bs-padding-large-horizontal + $s2bs-caret-width-large*3 $s2bs-padding-large-vertical $s2bs-padding-large-horizontal;
 

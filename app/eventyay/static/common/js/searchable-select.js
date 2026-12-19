@@ -205,6 +205,12 @@ const initSearchableSelect = function(select) {
     setActive(0)
   }
 
+  const alignPanel = function() {
+    if (!panel.hidden && typeof window !== 'undefined' && typeof window.eventyayAlignDropdownPanel === 'function') {
+      window.eventyayAlignDropdownPanel(panel, root)
+    }
+  }
+
   const open = function() {
     toggle.disabled = select.disabled
     if (!panel.hidden || select.disabled) {
@@ -219,6 +225,7 @@ const initSearchableSelect = function(select) {
       return option.dataset.value === select.value
     })
     setActive(selected >= 0 ? selected : 0)
+    alignPanel()
     search.focus()
   }
 
@@ -230,6 +237,9 @@ const initSearchableSelect = function(select) {
     root.classList.remove('is-open')
     toggle.setAttribute('aria-expanded', 'false')
     search.removeAttribute('aria-activedescendant')
+    if (typeof window !== 'undefined' && typeof window.eventyayResetDropdownPanel === 'function') {
+      window.eventyayResetDropdownPanel(panel)
+    }
     if (restoreFocus) {
       toggle.focus()
     }
@@ -295,6 +305,10 @@ const initSearchableSelect = function(select) {
       close(false)
     }
   })
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', alignPanel)
+  }
 
   if (typeof MutationObserver !== 'undefined') {
     observer = new MutationObserver(function(mutations) {

@@ -1226,8 +1226,10 @@ export default {
 			top: 100%
 			background: #fff
 			min-width: 200px
+			max-width: min(360px, calc(100vw - 32px))
 			max-height: 260px
 			overflow-y: auto
+			overflow-x: hidden
 			box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15)
 			border-radius: 4px
 			z-index: 200
@@ -1250,7 +1252,10 @@ export default {
 				border-radius: 50%
 				flex-shrink: 0
 			.filter-dropdown-label
-				white-space: nowrap
+				min-width: 0
+				white-space: normal
+				word-break: normal
+				overflow-wrap: break-word
 		.filter-title
 			position: relative
 			display: inline-block
@@ -1282,6 +1287,7 @@ export default {
 				top: 100%
 				background: #fff
 				min-width: 180px
+				max-width: min(360px, calc(100vw - 32px))
 				box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15)
 				border-radius: 4px
 				z-index: 200
@@ -1297,6 +1303,9 @@ export default {
 					font-size: 13px
 					cursor: pointer
 					color: #333
+					white-space: normal
+					word-break: normal
+					overflow-wrap: break-word
 					&:hover, &:focus
 						background-color: #f5f5f5
 					&.active
@@ -1316,6 +1325,7 @@ export default {
 			top: 100%
 			background: #fff
 			min-width: 180px
+			max-width: min(360px, calc(100vw - 32px))
 			box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15)
 			border-radius: 4px
 			z-index: 200
@@ -1331,6 +1341,9 @@ export default {
 				font-size: 13px
 				cursor: pointer
 				color: #333
+				white-space: normal
+				word-break: normal
+				overflow-wrap: break-word
 				&:hover, &:focus
 					background-color: #f5f5f5
 				&.active

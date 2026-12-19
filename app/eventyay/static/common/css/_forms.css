@@ -779,6 +779,7 @@ input.password_strength {
 /* choices.js / enhanced selects */
 .choices {
   width: 100%;
+  min-width: 0;
   margin-bottom: 0;
   position: relative;
   
@@ -829,8 +830,14 @@ input.password_strength {
       box-shadow 0.15s ease-in-out;
     .choices__item {
       font-size: 1rem;
+      line-height: 1.35;
       display: inline-flex;
       align-items: center;
+      max-width: 100%;
+      min-width: 0;
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: break-word;
       border-radius: var(--size-border-radius);
       color: var(--color-text-input);
       background-color: var(--color-bg);
@@ -849,6 +856,7 @@ input.password_strength {
         display: flex;
         align-items: center;
         justify-content: center;
+        flex-shrink: 0;
         border: none;
         margin: 0;
         padding: 0;
@@ -872,6 +880,11 @@ input.password_strength {
   &[data-type*="select-one"] {
     .choices__inner {
       padding-bottom: 0;
+    }
+    .choices__list--single {
+      min-width: 0;
+      width: 100%;
+      padding-inline: 4px 28px;
     }
     &:after {
       border-color: var(--color-grey) transparent transparent;
@@ -901,26 +914,54 @@ input.password_strength {
     }
   }
   .choices__list.choices__list--multiple {
+    min-width: 0;
+    max-width: 100%;
+
     .choices__item {
+      max-width: 100%;
+      min-width: 0;
       padding: 2px 5px 2px 2px;
       box-shadow: var(--shadow-checkbox);
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: break-word;
       &.choice-item-color:before {
         margin-left: 5px;
       }
     }
   }
-  .choices__list.choices__list--dropdown {
+  .choices__list.choices__list--dropdown,
+  .choices__list[aria-expanded] {
     z-index: 500;
+    min-width: 100%;
+    width: max-content;
+    max-width: max(100%, min(32rem, calc(100vw - 1rem)));
+    box-sizing: border-box;
     border-bottom-right-radius: var(--size-border-radius);
     border-bottom-left-radius: var(--size-border-radius);
     border-color: var(--color-border);
     /* Make the corner radius look slightly less silly */
     margin-top: -2px;
     margin-bottom: -2px;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
+
+    .choices__list {
+      overflow-x: hidden;
+    }
 
     .choices__item {
       font-size: 1rem;
+      line-height: 1.35;
       color: var(--color-text-input);
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: break-word;
+
+      &[data-select-text=""] {
+        padding-inline-end: 10px;
+      }
 
       &.choice-item-color:before {
         margin-right: 5px;

@@ -935,8 +935,45 @@ const initRatingStars = () => {
     })
 }
 
+const getChoicesDropdownElements = (selectElement) => {
+    const container = selectElement?.closest?.(".choices")
+    if (!container) return null
+    const panel = container.querySelector(".choices__list--dropdown, .choices__list[aria-expanded]")
+    if (!panel) return null
+    return { container, panel }
+}
+
+const initChoicesViewportAlignment = () => {
+    if (document.documentElement.dataset.choicesViewportAlignInit === "1") {
+        return
+    }
+    document.documentElement.dataset.choicesViewportAlignInit = "1"
+
+    document.addEventListener("showDropdown", (event) => {
+        const els = getChoicesDropdownElements(event.target)
+        if (!els) return
+        window.eventyayAlignDropdownPanel?.(els.panel, els.container)
+    })
+
+    document.addEventListener("hideDropdown", (event) => {
+        const els = getChoicesDropdownElements(event.target)
+        if (!els) return
+        window.eventyayResetDropdownPanel?.(els.panel)
+    })
+
+    window.addEventListener("resize", () => {
+        document.querySelectorAll(".choices.is-open").forEach((container) => {
+            const panel = container.querySelector(".choices__list--dropdown, .choices__list[aria-expanded]")
+            if (panel) {
+                window.eventyayAlignDropdownPanel?.(panel, container)
+            }
+        })
+    })
+}
+
 /* Register handlers */
 onReady(() => {
+    initChoicesViewportAlignment()
     upgradeMarkdownEditors(document)
     startMarkdownEditorObserver()
     initFileInputWrappers()
