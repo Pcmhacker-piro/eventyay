@@ -1,9 +1,10 @@
 import logging
 import operator
 from collections import namedtuple
-from datetime import timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from functools import reduce
 from typing import Any, TypedDict
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from asgiref.sync import async_to_sync
 from channels.db import database_sync_to_async
@@ -11,21 +12,26 @@ from channels.exceptions import ChannelFull
 from channels.layers import get_channel_layer
 from django.core.cache import cache
 from django.core.paginator import InvalidPage, Paginator
-from django.db.models import Case, CharField, Exists, F, Func, OuterRef, Q, TextField, Value, When
+from django.db.models import BooleanField, Case, CharField, Exists, F, Func, OuterRef, Q, TextField, Value, When
 from django.db.models.fields.json import KeyTextTransform, KeyTransform
 from django.db.models.functions import Cast, Coalesce, Lower, NullIf, Trim, Upper
 from django.db.models.lookups import Exact
 from django.db.transaction import atomic, on_commit
-from django.utils.timezone import now
+from django.utils.dateparse import parse_date, parse_datetime
+from django.utils.timezone import is_naive, make_aware, now
 from django_scopes import scopes_disabled
 from redis.exceptions import RedisError
 
 from eventyay.base.models import AuditLog
 from eventyay.base.models.auth import PRIVATE_PROFILE_KEYS, User, public_profile
-from eventyay.base.models.event import EventView
+from eventyay.base.models.event import Event, EventView
 from eventyay.base.models.orders import Order, OrderPosition
 from eventyay.base.models.room import AnonymousInvite, RoomView
 from eventyay.base.operational_logging import OUTCOME_FAILURE, is_safe_identifier, log_event
+from eventyay.base.services.connections import (
+    get_event_active_user_ids,
+    get_users_online_status,
+)
 from eventyay.core.permissions import Permission
 from eventyay.eventyay_common.utils import encode_email
 from eventyay.features.live.channels import GROUP_USER
@@ -446,15 +452,13 @@ def latest_paid_ticket_rows_by_email(event_id, emails):
                 addon_to__isnull=True,
                 canceled=False,
             )
-            .select_related("order")
             .order_by("-order__datetime", "positionid")
+            .values_list("order__code", "secret", "order__email")
         )
-        for pos in rows:
-            key = (pos.order.email or "").strip().lower()
+        for order_code, secret, order_email in rows:
+            key = (order_email or "").strip().lower()
             if key and key not in result:
-                result[key] = _make_ticket_row(
-                    pos.order.code, pos.secret, pos.order.email
-                )
+                result[key] = _make_ticket_row(order_code, secret, order_email)
     return result
 
 
@@ -2004,15 +2008,155 @@ def list_users(
 
 USER_TABLE_PAGE_SIZES = (25, 50, 100)
 USER_TABLE_DEFAULT_ORDER_BY = "last_active"
-USER_TABLE_ORDER_FIELDS = {
+USER_TABLE_ACTIVITY_STATUSES = ("all", "active", "inactive")
+USER_TABLE_MODERATION_FILTERS = ("all", "normal", "silenced", "banned")
+USER_TABLE_TICKET_STATUSES = ("all", "with_ticket", "without_ticket")
+USER_TABLE_SQL_ORDER_FIELDS = {
     "id": F("id"),
     "name": Lower("name_text"),
     "organization": Lower("organization"),
-    # No "email": rows can show a ticket or account email that is resolved
-    # only after paging, so sorting by the stored email would misplace them.
     "last_active": F("last_login"),
     "moderation_state": F("moderation_state"),
 }
+USER_TABLE_ALLOWED_ORDER_FIELDS = (
+    *USER_TABLE_SQL_ORDER_FIELDS,
+    "email",
+    "currently_active",
+    "ticket",
+    "ticket_code",
+)
+# Keep Case/When IN lists bounded so large active sets never hit parameter limits.
+_SQL_ACTIVE_CASE_THRESHOLD = 5000
+
+
+def _event_timezone(event_id):
+    with scopes_disabled():
+        tz_name = (
+            Event.objects.filter(pk=event_id)
+            .values_list("timezone", flat=True)
+            .first()
+        )
+    if tz_name:
+        try:
+            return ZoneInfo(tz_name)
+        except ZoneInfoNotFoundError:
+            pass
+    return UTC
+
+
+def _parse_table_datetime(value, tz, *, is_end=False):
+    """Parse an ISO date or datetime filter boundary into a timezone-aware datetime."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return make_aware(value, tz) if is_naive(value) else value
+    if isinstance(value, date):
+        boundary = time.max if is_end else time.min
+        return datetime.combine(value, boundary, tzinfo=tz)
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    parsed_d = parse_date(raw)
+    if parsed_d is not None:
+        boundary = time.max if is_end else time.min
+        return datetime.combine(parsed_d, boundary, tzinfo=tz)
+    parsed_dt = parse_datetime(raw)
+    if parsed_dt is not None:
+        return make_aware(parsed_dt, tz) if is_naive(parsed_dt) else parsed_dt
+    return None
+
+
+def _event_paid_ticket_lookup(event_id, token_ids):
+    """Resolve ticket and account email fallbacks for a set of event user tokens.
+
+    Uses one OrderPosition scan plus a batched platform-account lookup for any
+    remaining unresolved email-hash tokens, matching ``admin_public_fields_from_user_row``.
+    """
+    pid_map = {}
+    latest_by_email = {}
+    order_hash_map = {}
+    with scopes_disabled():
+        rows = (
+            OrderPosition.objects.filter(
+                order__event_id=event_id,
+                order__status=Order.STATUS_PAID,
+                addon_to__isnull=True,
+                canceled=False,
+            )
+            .order_by("-order__datetime", "positionid")
+            .values_list("pseudonymization_id", "secret", "order__code", "order__email")
+        )
+        for pid, secret, order_code, order_email in rows:
+            ticket_row = _make_ticket_row(order_code, secret, order_email)
+            if pid:
+                pid_key = pid.upper()
+                if pid_key not in pid_map:
+                    pid_map[pid_key] = ticket_row
+            email_lower = (order_email or "").strip().lower()
+            if email_lower and email_lower not in latest_by_email:
+                latest_by_email[email_lower] = ticket_row
+            for h in _order_email_hash_keys(order_email):
+                if h not in order_hash_map and email_lower:
+                    order_hash_map[h] = latest_by_email[email_lower]
+
+    unresolved_hashes = []
+    seen_hashes = set()
+    for token in token_ids:
+        if not token:
+            continue
+        upper = token.upper()
+        if upper in pid_map or upper in order_hash_map:
+            continue
+        if _is_email_hash_uid_token(token) and upper not in seen_hashes:
+            seen_hashes.add(upper)
+            unresolved_hashes.append(token)
+
+    account_by_hash = {}
+    if unresolved_hashes:
+        resolved_accounts = resolve_account_fields_by_token_ids(unresolved_hashes)
+        for tok, acct in resolved_accounts.items():
+            account_by_hash[tok.upper()] = (acct.get("email") or "").strip()
+
+    def resolve_token(token_id):
+        if not token_id:
+            return None, ""
+        upper = token_id.upper()
+        ticket = pid_map.get(upper) or order_hash_map.get(upper)
+        if ticket is not None:
+            return ticket, ""
+        acct_email = account_by_hash.get(upper, "")
+        if acct_email:
+            ticket = latest_by_email.get(acct_email.lower())
+            return ticket, acct_email
+        return None, ""
+
+    return resolve_token
+
+
+def _split_and_sort_rows(rows_with_keys, *, reverse=False):
+    """Sort non-empty values in the requested direction and keep blanks last."""
+    non_blank = [(key, uid) for uid, key in rows_with_keys if key is not None]
+    blank = [uid for uid, key in rows_with_keys if key is None]
+    non_blank.sort(key=lambda item: (item[0], item[1]), reverse=reverse)
+    blank.sort(reverse=reverse)
+    return [uid for _, uid in non_blank] + blank
+
+
+def _paginate_ids(ordered_ids, page, page_size):
+    total = len(ordered_ids)
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    try:
+        page_num = int(page)
+    except (TypeError, ValueError):
+        page_num = 1
+    if page_num < 1:
+        page_num = 1
+    elif page_num > total_pages:
+        page_num = total_pages
+    start = (page_num - 1) * page_size
+    return ordered_ids[start : start + page_size], total, page_num, total_pages
 
 
 def _buyer_email_spellings(event_id, emails):
@@ -2136,6 +2280,14 @@ def list_users_table(
     search="",
     order_by=USER_TABLE_DEFAULT_ORDER_BY,
     order="desc",
+    activity_status="all",
+    last_active_from=None,
+    last_active_to=None,
+    moderation_state="all",
+    ticket_status="all",
+    organization="",
+    active_user_ids=None,
+    populate_online_status=True,
     trait_badges_map=None,
     include_banned=False,
     include_private=False,
@@ -2143,8 +2295,34 @@ def list_users_table(
     """One page of the organizer users table, including users without a display name."""
     if page_size not in USER_TABLE_PAGE_SIZES:
         page_size = USER_TABLE_PAGE_SIZES[0]
-    if not isinstance(order_by, str) or order_by not in USER_TABLE_ORDER_FIELDS:
+    if not isinstance(order_by, str) or order_by not in USER_TABLE_ALLOWED_ORDER_FIELDS:
         order_by = USER_TABLE_DEFAULT_ORDER_BY
+    order_dir = "asc" if order == "asc" else "desc"
+
+    activity_filter = (
+        activity_status
+        if isinstance(activity_status, str) and activity_status in USER_TABLE_ACTIVITY_STATUSES
+        else "all"
+    )
+    moderation_filter = (
+        moderation_state
+        if isinstance(moderation_state, str) and moderation_state in USER_TABLE_MODERATION_FILTERS
+        else "all"
+    )
+    ticket_filter = (
+        ticket_status
+        if isinstance(ticket_status, str) and ticket_status in USER_TABLE_TICKET_STATUSES
+        else "all"
+    )
+    org_filter = organization.strip() if isinstance(organization, str) else ""
+
+    need_event_active_ids = (
+        activity_filter in ("active", "inactive") or order_by == "currently_active"
+    )
+    if active_user_ids is None and need_event_active_ids:
+        active_user_ids = async_to_sync(get_event_active_user_ids)(event_id)
+    elif active_user_ids is not None:
+        active_user_ids = {int(uid) for uid in active_user_ids}
 
     qs = User.objects.filter(
         event_id=event_id,
@@ -2160,6 +2338,30 @@ def list_users_table(
     if not include_banned:
         qs = qs.exclude(moderation_state=User.ModerationState.BANNED)
 
+    if activity_filter == "active":
+        qs = qs.filter(id__in=active_user_ids) if active_user_ids else qs.none()
+    elif activity_filter == "inactive" and active_user_ids:
+        qs = qs.exclude(id__in=active_user_ids)
+
+    if moderation_filter == "normal":
+        qs = qs.filter(moderation_state=User.ModerationState.NONE)
+    elif moderation_filter == "silenced":
+        qs = qs.filter(moderation_state=User.ModerationState.SILENCED)
+    elif moderation_filter == "banned":
+        qs = qs.filter(moderation_state=User.ModerationState.BANNED)
+
+    if org_filter:
+        qs = qs.filter(organization__icontains=org_filter)
+
+    if last_active_from or last_active_to:
+        event_tz = _event_timezone(event_id)
+        dt_from = _parse_table_datetime(last_active_from, event_tz, is_end=False)
+        dt_to = _parse_table_datetime(last_active_to, event_tz, is_end=True)
+        if dt_from is not None:
+            qs = qs.filter(last_login__gte=dt_from)
+        if dt_to is not None:
+            qs = qs.filter(last_login__lte=dt_to)
+
     if search:
         qs = qs.annotate(
             id_text=Cast("id", output_field=CharField()),
@@ -2172,40 +2374,164 @@ def list_users_table(
             | account_email_search_q(search)
         )
 
-    ordering = USER_TABLE_ORDER_FIELDS[order_by]
-    if order == "asc":
-        qs = qs.order_by(ordering.asc(nulls_last=True), "id")
-    else:
-        qs = qs.order_by(ordering.desc(nulls_last=True), "-id")
-
-    paginator = Paginator(
-        qs.values(
-            "id",
-            "profile",
-            "traits",
-            "last_login",
-            "moderation_state",
-            "token_id",
-            "email",
-            "wikimedia_username",
-            "organization",
-        ),
-        page_size,
+    value_fields = (
+        "id",
+        "profile",
+        "traits",
+        "last_login",
+        "moderation_state",
+        "token_id",
+        "email",
+        "wikimedia_username",
+        "organization",
     )
-    # Pages past the end fall back to the last page, e.g. after users were deleted.
-    current = paginator.get_page(page)
-    rows = list(current.object_list)
+
+    needs_resolved_sort = order_by in ("email", "ticket", "ticket_code")
+    needs_python_active_sort = (
+        order_by == "currently_active"
+        and active_user_ids is not None
+        and len(active_user_ids) > _SQL_ACTIVE_CASE_THRESHOLD
+    )
+    needs_ticket_filter = ticket_filter in ("with_ticket", "without_ticket")
+
+    if needs_resolved_sort or needs_ticket_filter or needs_python_active_sort:
+        if needs_resolved_sort:
+            candidates = list(qs.values_list("id", "token_id", "contact_email"))
+            tokens = [tok for _, tok, _ in candidates if tok]
+            resolve_token = _event_paid_ticket_lookup(event_id, tokens)
+            resolved_rows = []
+            for uid, tok, stored_email in candidates:
+                ticket, acct_email = resolve_token(tok)
+                if ticket_filter == "with_ticket" and ticket is None:
+                    continue
+                if ticket_filter == "without_ticket" and ticket is not None:
+                    continue
+                if order_by == "email":
+                    email_val = (
+                        stored_email
+                        or (ticket.get("contact_email") if ticket else "")
+                        or acct_email
+                        or ""
+                    ).strip().lower()
+                    sort_key = email_val or None
+                else:
+                    if ticket is not None:
+                        primary = (
+                            ticket.get("order_code")
+                            or ticket.get("ticket_code")
+                            or ""
+                        ).strip().lower()
+                        secondary = (ticket.get("ticket_code") or "").strip().lower()
+                        sort_key = (primary, secondary) if (primary or secondary) else None
+                    else:
+                        sort_key = None
+                resolved_rows.append((uid, sort_key))
+            ordered_ids = _split_and_sort_rows(
+                resolved_rows, reverse=(order_dir == "desc")
+            )
+        else:
+            # Apply SQL ordering before filtering by ticket_status or large active sets.
+            if needs_python_active_sort:
+                candidates = list(qs.order_by("id").values_list("id", "token_id"))
+                candidates.sort(
+                    key=lambda item: (item[0] in active_user_ids, item[0]),
+                    reverse=(order_dir == "desc"),
+                )
+            else:
+                if order_by == "currently_active":
+                    if active_user_ids:
+                        ordering = Case(
+                            When(id__in=active_user_ids, then=Value(True)),
+                            default=Value(False),
+                            output_field=BooleanField(),
+                        )
+                    else:
+                        ordering = None
+                else:
+                    ordering = USER_TABLE_SQL_ORDER_FIELDS[order_by]
+                if ordering is None:
+                    ordered_qs = qs.order_by("id" if order_dir == "asc" else "-id")
+                elif order_dir == "asc":
+                    ordered_qs = qs.order_by(ordering.asc(nulls_last=True), "id")
+                else:
+                    ordered_qs = qs.order_by(ordering.desc(nulls_last=True), "-id")
+                candidates = list(ordered_qs.values_list("id", "token_id"))
+
+            if needs_ticket_filter:
+                resolve_token = _event_paid_ticket_lookup(
+                    event_id, [tok for _, tok in candidates if tok]
+                )
+                want_ticket = ticket_filter == "with_ticket"
+                ordered_ids = [
+                    uid
+                    for uid, tok in candidates
+                    if (resolve_token(tok)[0] is not None) == want_ticket
+                ]
+            else:
+                ordered_ids = [uid for uid, _ in candidates]
+
+        page_ids, total, page_num, total_pages = _paginate_ids(
+            ordered_ids, page, page_size
+        )
+        if page_ids:
+            row_map = {
+                row["id"]: row
+                for row in User.objects.filter(id__in=page_ids)
+                .annotate(organization=profile_text("fields", "company"))
+                .values(*value_fields)
+            }
+            rows = [row_map[uid] for uid in page_ids if uid in row_map]
+        else:
+            rows = []
+    else:
+        if order_by == "currently_active":
+            if active_user_ids:
+                ordering = Case(
+                    When(id__in=active_user_ids, then=Value(True)),
+                    default=Value(False),
+                    output_field=BooleanField(),
+                )
+            else:
+                ordering = None
+        else:
+            ordering = USER_TABLE_SQL_ORDER_FIELDS[order_by]
+
+        if ordering is None:
+            qs = qs.order_by("id" if order_dir == "asc" else "-id")
+        elif order_dir == "asc":
+            qs = qs.order_by(ordering.asc(nulls_last=True), "id")
+        else:
+            qs = qs.order_by(ordering.desc(nulls_last=True), "-id")
+
+        paginator = Paginator(qs.values(*value_fields), page_size)
+        # Pages past the end fall back to the last page, e.g. after users were deleted.
+        current = paginator.get_page(page)
+        rows = list(current.object_list)
+        total = paginator.count
+        page_num = current.number
+        total_pages = paginator.num_pages
+
     for row in rows:
         # A signed token can create a user whose profile is not an object.
         if not isinstance(row["profile"], dict):
             row["profile"] = {}
     admin_fields_by_id = _resolve_admin_fields_for_users(event_id, rows)
+
+    row_ids = [row["id"] for row in rows]
+    if active_user_ids is not None:
+        active_map = {str(uid): uid in active_user_ids for uid in row_ids}
+    elif populate_online_status and row_ids:
+        active_map = async_to_sync(get_users_online_status)(row_ids)
+    else:
+        active_map = {}
+
     return {
         "results": [
             {
                 "id": str(u["id"]),
                 "profile": public_profile(u["profile"]) or {},
                 "organization": u["organization"],
+                "currently_active": bool(active_map.get(str(u["id"]), False)),
                 "last_login": u["last_login"].isoformat() if u["last_login"] else None,
                 "badges": sorted(
                     {
@@ -2218,10 +2544,48 @@ def list_users_table(
             }
             for u in rows
         ],
-        "total": paginator.count,
-        "page": current.number,
-        "total_pages": paginator.num_pages,
+        "total": total,
+        "page": page_num,
+        "total_pages": total_pages,
         "page_size": page_size,
+    }
+
+
+@database_sync_to_async
+def get_users_last_active_by_ids(
+    event_id,
+    user_ids,
+    *,
+    include_banned=False,
+    include_private=False,
+):
+    """Fetch ``last_login`` ISO timestamps for a bounded page of event users."""
+    valid_ids = []
+    for raw_id in user_ids or ():
+        try:
+            uid = int(raw_id)
+        except (TypeError, ValueError):
+            continue
+        if uid > 0 and uid not in valid_ids:
+            valid_ids.append(uid)
+        if len(valid_ids) >= USER_TABLE_PAGE_SIZES[-1]:
+            break
+    if not valid_ids:
+        return {}
+
+    qs = User.objects.filter(
+        event_id=event_id,
+        deleted=False,
+        type=User.UserType.PERSON,
+        id__in=valid_ids,
+    )
+    if not include_private:
+        qs = qs.filter(show_publicly=True)
+    if not include_banned:
+        qs = qs.exclude(moderation_state=User.ModerationState.BANNED)
+    return {
+        str(row["id"]): row["last_login"].isoformat() if row["last_login"] else None
+        for row in qs.values("id", "last_login")
     }
 
 

@@ -92,7 +92,7 @@ defineEmits(['update:page', 'update:pageSize'])
 				margin: 0 0 0 -1px
 				border: 1px solid #dddddd
 				background-color: #ffffff
-				color: #337ab7
+				color: var(--color-primary, #2185d0)
 				font-size: 14px
 				font-weight: normal
 				font-family: inherit
@@ -105,7 +105,7 @@ defineEmits(['update:page', 'update:pageSize'])
 
 				&:hover:not(:disabled)
 					background-color: #eeeeee
-					color: #23527c
+					color: var(--clr-primary-darken-15, #1a69a4)
 					z-index: 2
 
 				&:focus-visible
@@ -162,14 +162,14 @@ defineEmits(['update:page', 'update:pageSize'])
 			border: none
 			background: transparent
 			padding: 0
-			color: #337ab7
+			color: var(--color-primary, #2185d0)
 			font-size: 12px
 			cursor: pointer
 			text-decoration: none
 			line-height: inherit
 
 			&:hover
-				color: #23527c
+				color: var(--clr-primary-darken-15, #1a69a4)
 				text-decoration: underline
 
 			&.active,

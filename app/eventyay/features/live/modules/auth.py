@@ -25,7 +25,9 @@ from eventyay.base.services.announcement import get_announcements
 from eventyay.features.live.modules.announcement import is_announcements_enabled
 from eventyay.base.services.chat import ChatService
 from eventyay.base.services.connections import (
+    get_event_active_user_ids,
     get_user_connection_count,
+    get_users_online_status,
     register_user_connection,
     unregister_user_connection,
 )
@@ -38,6 +40,7 @@ from eventyay.base.services.user import (
     get_public_user,
     get_public_users,
     get_user_by_id,
+    get_users_last_active_by_ids,
     list_users,
     list_users_table,
     login,
@@ -330,7 +333,9 @@ class AuthModule(BaseModule):
             read_pointers = {k.decode(): int(v.decode()) for k, v in redis_read.items()}
 
         await register_user_connection(
-            self.consumer.user.id, self.consumer.channel_name
+            self.consumer.user.id,
+            self.consumer.channel_name,
+            event_id=self.consumer.event.id,
         )
         await self.consumer.send_json(
             [
@@ -633,7 +638,9 @@ class AuthModule(BaseModule):
                 self.consumer.channel_name,
             )
             await unregister_user_connection(
-                self.consumer.user.id, self.consumer.channel_name
+                self.consumer.user.id,
+                self.consumer.channel_name,
+                event_id=self.consumer.event.id,
             )
         if self._current_view and self.consumer.event:
             await database_sync_to_async(end_view)(
@@ -711,13 +718,31 @@ class AuthModule(BaseModule):
     @require_event_permission(Permission.EVENT_USERS_LIST)
     async def user_table(self, body):
         body = body if isinstance(body, dict) else {}
+        activity_status = body.get("activity_status", "all")
+        order_by = body.get("order_by")
+        need_event_active_ids = (
+            activity_status in ("active", "inactive") or order_by == "currently_active"
+        )
+        active_user_ids = (
+            await get_event_active_user_ids(self.consumer.event.id)
+            if need_event_active_ids
+            else None
+        )
         result = await list_users_table(
             self.consumer.event.id,
             page=body.get("page", 1),
             page_size=body.get("page_size"),
             search=str(body.get("search") or "").strip(),
-            order_by=body.get("order_by"),
+            order_by=order_by,
             order=body.get("order", "desc"),
+            activity_status=activity_status,
+            last_active_from=body.get("last_active_from"),
+            last_active_to=body.get("last_active_to"),
+            moderation_state=body.get("moderation_state", "all"),
+            ticket_status=body.get("ticket_status", "all"),
+            organization=str(body.get("organization") or "").strip(),
+            active_user_ids=active_user_ids,
+            populate_online_status=False,
             trait_badges_map=self._event_config().get("trait_badges_map"),
             include_banned=await self.consumer.event.has_permission_async(
                 user=self.consumer.user,
@@ -727,7 +752,46 @@ class AuthModule(BaseModule):
                 user=self.consumer.user,
             ),
         )
+        rows = result.get("results") if isinstance(result, dict) else None
+        if rows and active_user_ids is None:
+            online_map = await get_users_online_status([row["id"] for row in rows])
+            for row in rows:
+                row["currently_active"] = bool(online_map.get(str(row["id"]), False))
         await self.consumer.send_success(result)
+
+    @command("activity_status")
+    @require_event_permission(Permission.EVENT_USERS_LIST)
+    async def activity_status(self, body):
+        """Return currently_active and last_login for the requested page of user IDs."""
+        body = body if isinstance(body, dict) else {}
+        raw_ids = body.get("ids")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            await self.consumer.send_success({})
+            return
+        last_active_map = await get_users_last_active_by_ids(
+            self.consumer.event.id,
+            raw_ids,
+            include_banned=await self.consumer.event.has_permission_async(
+                user=self.consumer.user,
+                permission=Permission.EVENT_USERS_MANAGE,
+            ),
+            include_private=await self.consumer.event.has_organizer_role_async(
+                user=self.consumer.user,
+            ),
+        )
+        if not last_active_map:
+            await self.consumer.send_success({})
+            return
+        online_map = await get_users_online_status(list(last_active_map.keys()))
+        await self.consumer.send_success(
+            {
+                uid: {
+                    "currently_active": bool(online_map.get(uid, False)),
+                    "last_login": last_login,
+                }
+                for uid, last_login in last_active_map.items()
+            }
+        )
 
     @command("delete")
     @require_event_permission(Permission.EVENT_USERS_MANAGE)

@@ -22,7 +22,7 @@ from django.contrib.auth.tokens import default_token_generator
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import models, transaction
-from django.db.models import JSONField, Q, Value
+from django.db.models import F, JSONField, Q, Value
 from django.db.models.functions import Cast, Coalesce, Concat, Lower, NullIf, Trim
 from django.http import HttpRequest
 from django.urls import reverse
@@ -477,6 +477,18 @@ class User(
         ordering = ('email',)
         indexes = [
             models.Index(Coalesce('last_login', 'date_joined'), name='user_last_accessed_idx'),
+            models.Index(
+                F('event_id'),
+                F('last_login').desc(nulls_last=True),
+                F('id').desc(),
+                name='user_event_person_login_idx',
+                condition=Q(event__isnull=False, deleted=False, type='person'),
+            ),
+            models.Index(
+                fields=['event', 'moderation_state'],
+                name='user_event_modstate_idx',
+                condition=Q(event__isnull=False, deleted=False, type='person') & ~Q(moderation_state=''),
+            ),
         ]
         rules_permissions = {
             'administrator': is_administrator,
