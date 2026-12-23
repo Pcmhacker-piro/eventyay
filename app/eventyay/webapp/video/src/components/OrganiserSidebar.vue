@@ -35,25 +35,27 @@ aside.c-organiser-sidebar(
 				//- 2. Rooms & Stages (collapsible)
 				li.nav-fold(v-if="hasPermission('room:update') || hasPermission('world:rooms.create.stage') || isAdminMode")
 					.has-children
-						router-link.nav-link.nav-link-inner(
-							:to="{name: 'admin:rooms:index'}",
-							active-class="nav-link-parent",
-							exact-active-class="nav-link-parent",
-							@click="onNavClick"
-						)
+						span.nav-link.nav-link-inner(@click="toggleFold('rooms')")
 							span.fa.mdi.mdi-door-open(aria-hidden="true")
 							span.sidebar-text {{ $t('Rooms & Stages') }}
-						button.arrow-btn(type="button", :aria-expanded="String(openFolds.rooms)", @click.stop="toggleFold('rooms')")
+						button.arrow-btn(
+							type="button",
+							aria-controls="organiser-rooms-submenu",
+							:aria-expanded="String(openFolds.rooms)",
+							:aria-label="$t('Rooms & Stages')",
+							@click.stop="toggleFold('rooms')"
+						)
 							i.fa.fa-angle-down(aria-hidden="true")
 					transition(name="fold")
-						.nav-sub-list(v-show="openFolds.rooms")
-							router-link.nav-link.nav-link-second-level(
+						.nav-sub-list#organiser-rooms-submenu(v-show="openFolds.rooms")
+							router-link.nav-link.nav-link-second-level.nav-link-filter(
 								:to="{name: 'admin:rooms:index'}",
 								:class="{active: $route.name === 'admin:rooms:index'}",
 								@click="onNavClick"
 							)
+								span.mdi.mdi-filter-outline(aria-hidden="true")
 								span {{ $t('All Rooms') }}
-							router-link.nav-link.nav-link-second-level(
+							router-link.nav-link.nav-link-second-level.nav-link-nested(
 								v-for="room of individualRooms",
 								:key="room.id",
 								:to="getRoomTargetRoute(room)",
@@ -64,7 +66,7 @@ aside.c-organiser-sidebar(
 								span.room-name(v-html="$emojify(room.name)")
 								span.room-disabled-icon(v-if="isRoomDisabled(room)", :aria-label="$t('This feature is no longer available')")
 									i.mdi.mdi-cancel(aria-hidden="true")
-							router-link.nav-link.nav-link-second-level.nav-link-add(:to="{name: 'admin:rooms:new'}", @click="onNavClick")
+							router-link.nav-link.nav-link-second-level.nav-link-nested.nav-link-add(:to="{name: 'admin:rooms:new'}", @click="onNavClick")
 								span.mdi.mdi-plus(aria-hidden="true")
 								span {{ $t('New Room') }}
 
@@ -77,25 +79,27 @@ aside.c-organiser-sidebar(
 				//- 3. Chat rooms (collapsible, hidden if chat_rooms is disabled)
 				li.nav-fold(v-if="(hasPermission('room:update') || hasPermission('world:rooms.create.chat') || isAdminMode) && liveFeatures.chat_rooms")
 					.has-children
-						router-link.nav-link.nav-link-inner(
-							:to="{name: 'admin:chat:index'}",
-							active-class="nav-link-parent",
-							exact-active-class="nav-link-parent",
-							@click="onNavClick"
-						)
+						span.nav-link.nav-link-inner(@click="toggleFold('chat')")
 							span.fa.mdi.mdi-chat-processing-outline(aria-hidden="true")
 							span.sidebar-text {{ $t('Chat rooms') }}
-						button.arrow-btn(type="button", :aria-expanded="String(openFolds.chat)", @click.stop="toggleFold('chat')")
+						button.arrow-btn(
+							type="button",
+							aria-controls="organiser-chat-submenu",
+							:aria-expanded="String(openFolds.chat)",
+							:aria-label="$t('Chat rooms')",
+							@click.stop="toggleFold('chat')"
+						)
 							i.fa.fa-angle-down(aria-hidden="true")
 					transition(name="fold")
-						.nav-sub-list(v-show="openFolds.chat")
-							router-link.nav-link.nav-link-second-level(
+						.nav-sub-list#organiser-chat-submenu(v-show="openFolds.chat")
+							router-link.nav-link.nav-link-second-level.nav-link-filter(
 								:to="{name: 'admin:chat:index'}",
 								:class="{active: $route.name === 'admin:chat:index'}",
 								@click="onNavClick"
 							)
+								span.mdi.mdi-filter-outline(aria-hidden="true")
 								span {{ $t('All Channels') }}
-							router-link.nav-link.nav-link-second-level(
+							router-link.nav-link.nav-link-second-level.nav-link-nested(
 								v-for="channel of individualChannels",
 								:key="channel.id",
 								:to="{name: 'admin:chat:item', params: {roomId: channel.id}}",
@@ -103,7 +107,7 @@ aside.c-organiser-sidebar(
 								@click="onNavClick"
 							)
 								span.room-name(v-html="$emojify(channel.name)")
-							router-link.nav-link.nav-link-second-level.nav-link-add(:to="{name: 'admin:chat:new'}", @click="onNavClick")
+							router-link.nav-link.nav-link-second-level.nav-link-nested.nav-link-add(:to="{name: 'admin:chat:new'}", @click="onNavClick")
 								span.mdi.mdi-plus(aria-hidden="true")
 								span {{ $t('New Channel') }}
 
@@ -637,6 +641,7 @@ export default {
 					width: auto
 					border: none
 					border-radius: 0
+					cursor: pointer
 
 					&:focus, &:focus-visible,
 					&.active, &.router-link-exact-active, &.router-link-active, &.nav-link-parent
@@ -723,7 +728,7 @@ export default {
 						font-size: 14px
 						line-height: 1
 
-				&.nav-link-add, &.nav-link-dm
+				&.nav-link-filter, &.nav-link-add, &.nav-link-dm
 					.mdi
 						font-size: 14px
 						padding-left: 0
@@ -741,6 +746,21 @@ export default {
 						overflow: hidden
 						text-overflow: ellipsis
 						white-space: nowrap
+
+				&.nav-link-filter
+					border-bottom: 1px solid #e7e7e7
+					font-weight: 500
+
+					.mdi
+						margin-left: 1.2em
+
+				&.nav-link-nested
+					> .room-name, > span:first-child:not(.mdi)
+						padding-left: 2.6em
+
+					&.nav-link-add
+						.mdi
+							margin-left: 2.6em
 
 				&.nav-link-add
 					font-style: italic
