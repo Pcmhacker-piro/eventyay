@@ -1,6 +1,8 @@
 import hashlib
 import logging
 import math
+from typing import TypedDict
+from urllib.parse import urlencode
 
 import requests
 from django.conf import settings as django_settings
@@ -13,7 +15,58 @@ from eventyay.common.utils.language import localize_event_text
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_PUBLIC_MAP_ZOOM = 15
 NULL_ISLAND_EPSILON = 1e-6
+
+
+class VenueMapLinks(TypedDict):
+    one_line_address: str
+    map_url: str
+    directions_url: str
+
+
+def format_one_line_address(location) -> str:
+    """Return a single-line, comma-separated localized venue address."""
+    if not location:
+        return ''
+    localized = localize_event_text(location)
+    if localized is None:
+        return ''
+    parts = [' '.join(line.split()).rstrip(',') for line in str(localized).splitlines()]
+    return ', '.join(part for part in parts if part)
+
+
+def _format_coordinate(value: float) -> str:
+    formatted = f'{value:.6f}'.rstrip('0').rstrip('.')
+    return '0' if formatted in ('', '-0') else formatted
+
+
+def build_venue_map_links(venue, coords: dict[str, float] | None = None) -> VenueMapLinks | None:
+    """Build OpenStreetMap map/search and directions links for a venue."""
+    one_line_address = format_one_line_address(getattr(venue, 'location', None))
+
+    if coords and is_valid_geo_coordinates(coords.get('lat'), coords.get('lon')):
+        lat_str = _format_coordinate(float(coords['lat']))
+        lon_str = _format_coordinate(float(coords['lon']))
+        map_url = (
+            f'https://www.openstreetmap.org/?mlat={lat_str}&mlon={lon_str}'
+            f'#map={DEFAULT_PUBLIC_MAP_ZOOM}/{lat_str}/{lon_str}'
+        )
+        directions_url = f'https://www.openstreetmap.org/directions?{urlencode({"to": f"{lat_str},{lon_str}"})}'
+        return VenueMapLinks(
+            one_line_address=one_line_address,
+            map_url=map_url,
+            directions_url=directions_url,
+        )
+
+    if one_line_address:
+        return VenueMapLinks(
+            one_line_address=one_line_address,
+            map_url=f'https://www.openstreetmap.org/search?{urlencode({"query": one_line_address})}',
+            directions_url=f'https://www.openstreetmap.org/directions?{urlencode({"to": one_line_address})}',
+        )
+
+    return None
 
 
 def clean_address_query(address: str) -> str:

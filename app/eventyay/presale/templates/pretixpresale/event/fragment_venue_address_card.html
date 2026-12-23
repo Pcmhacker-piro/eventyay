@@ -1,0 +1,42 @@
+{% load i18n event_tags %}
+{% if ev.location %}
+  <h3 class='venue-map-heading'>{% trans 'Address' %}</h3>
+  <p class='venue-map-card-address'>
+    {% if venue_map_links %}
+      <a class='venue-address-link'
+         href='{{ venue_map_links.map_url }}'
+         target='_blank'
+         rel='noopener noreferrer'>{{ ev.location|event_localize|linebreaksbr }}<span class='sr-only'> ({% trans 'opens in a new tab' %})</span></a>
+    {% else %}
+      {{ ev.location|event_localize|linebreaksbr }}
+    {% endif %}
+  </p>
+{% endif %}
+{% if venue_map_links %}
+  <div class='venue-map-actions'>
+    <a class='btn btn-primary btn-sm venue-directions-btn'
+       href='{{ venue_map_links.directions_url }}'
+       target='_blank'
+       rel='noopener noreferrer'>
+      <span class='fa fa-location-arrow' aria-hidden='true'></span>
+      {% trans 'Get directions' %}
+      <span class='sr-only'> ({% trans 'opens in a new tab' %})</span>
+    </a>
+    {% if venue_map_links.one_line_address %}
+      <button type='button'
+              class='btn btn-default btn-sm venue-copy-btn'
+              data-copy-text='{{ venue_map_links.one_line_address }}'
+              data-copied-label='{% trans "Address copied" %}'
+              aria-label='{% trans "Copy address" %}'
+              title='{% trans "Copy address" %}'>
+        <span class='fa fa-copy' aria-hidden='true'></span>
+      </button>
+      <span class='venue-copy-status' role='status' aria-live='polite'></span>
+    {% endif %}
+  </div>
+{% endif %}
+{% if not venue_map_location and ev.location %}
+  <p class='venue-map-unavailable'>
+    {% trans 'Map location is currently unavailable for this address. Use the address link above to open it on OpenStreetMap.' %}
+  </p>
+{% endif %}

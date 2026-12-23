@@ -1,0 +1,20 @@
+{% load i18n event_tags %}
+{% if venue_map_links %}
+  <a class='venue-address-link'
+     href='{{ venue_map_links.map_url }}'
+     target='_blank'
+     rel='noopener noreferrer'>{{ ev.location|event_localize|linebreaksbr }}<span class='sr-only'> ({% trans 'opens in a new tab' %})</span></a>
+  {% if venue_map_links.one_line_address %}
+    <button type='button'
+            class='venue-copy-btn venue-copy-btn-inline'
+            data-copy-text='{{ venue_map_links.one_line_address }}'
+            data-copied-label='{% trans "Address copied" %}'
+            aria-label='{% trans "Copy address" %}'
+            title='{% trans "Copy address" %}'>
+      <span class='fa fa-copy' aria-hidden='true'></span>
+    </button>
+    <span class='venue-copy-status' role='status' aria-live='polite'></span>
+  {% endif %}
+{% else %}
+  {{ ev.location|event_localize|linebreaksbr }}
+{% endif %}

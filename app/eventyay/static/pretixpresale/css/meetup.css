@@ -5,6 +5,10 @@
     margin-top: 0;
 }
 
+.meetup-layout > div {
+    min-width: 0;
+}
+
 .meetup-description {
     margin-top: 0;
 }
